@@ -1,5 +1,5 @@
-const SUPABASE_URL = "https://vgkyoyosjewdygxtnqvu.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZna3lveW9zamV3ZHlneHRucXZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2NTAxNDAsImV4cCI6MjA5ODIyNjE0MH0.oDxSWg61UFLqMh2MeEW6yxarZAjobhEA6TWm0KS_7CA";
+const SUPABASE_URL = "https://jslcmzrbonurhsdzuwyx.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzbGNtenJib251cmhzZHp1d3l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0NDUyMTEsImV4cCI6MjA5NzAyMTIxMX0.QTjZfJlxaYiY1CxJWbKbCyFwL--kxbDpVRzwxsCDGwc";
 const ADMIN_PIN = "2580";
 
 const STORAGE_EMPLOYEE_KEY = "sbmSafetyAcademyEmployee";
@@ -16,7 +16,11 @@ const state = {
   currentVideo: null,
   adminRows: [],
   adminVideos: [],
-  adminAuthenticated: false
+  adminAuthenticated: false,
+  projectDirectory: [],
+  projectAliases: [],
+  aliasMap: new Map(),
+  unclassifiedProjects: []
 };
 
 const dom = {};
@@ -98,7 +102,18 @@ function cacheDom() {
     adminVideoActive: document.getElementById("adminVideoActive"),
     cancelVideoEditBtn: document.getElementById("cancelVideoEditBtn"),
     adminVideoList: document.getElementById("adminVideoList"),
-    adminVideoEmpty: document.getElementById("adminVideoEmpty")
+    adminVideoEmpty: document.getElementById("adminVideoEmpty"),
+    adminReportsTab: document.getElementById("adminReportsTab"),
+    adminReportsPanel: document.getElementById("adminReportsPanel"),
+    reportType: document.getElementById("reportType"),
+    reportProjectSelect: document.getElementById("reportProjectSelect"),
+    reportPersonField: document.getElementById("reportPersonField"),
+    reportPersonQuery: document.getElementById("reportPersonQuery"),
+    reportMonthField: document.getElementById("reportMonthField"),
+    reportMonth: document.getElementById("reportMonth"),
+    generateReportBtn: document.getElementById("generateReportBtn"),
+    unclassifiedProjectsList: document.getElementById("unclassifiedProjectsList"),
+    unclassifiedProjectsEmpty: document.getElementById("unclassifiedProjectsEmpty")
   });
 }
 
@@ -126,6 +141,9 @@ function bindEvents() {
   on(dom.adminPinForm, "submit", unlockAdmin);
   on(dom.adminRecordsTab, "click", () => setAdminTab("records"));
   on(dom.adminVideosTab, "click", () => setAdminTab("videos"));
+  on(dom.adminReportsTab, "click", () => setAdminTab("reports"));
+  on(dom.reportType, "change", onReportTypeChange);
+  on(dom.generateReportBtn, "click", generateReport);
   [dom.filterPerson, dom.filterProject, dom.filterVideo].forEach((control) => {
     on(control, "input", renderAdminRows);
     on(control, "change", renderAdminRows);
@@ -186,7 +204,7 @@ async function saveEmployee(event) {
 
   setFormBusy(true);
   const { data, error } = await state.supabase
-    .rpc("ehs_register_employee", {
+    .rpc("academy_register_employee", {
       p_full_name: payload.full_name,
       p_cedula: payload.cedula,
       p_project_site: payload.project_site
@@ -231,7 +249,7 @@ async function loadCategories() {
   state.categories = [];
   if (!requireSupabase(false)) return;
   const { data, error } = await state.supabase
-    .from("ehs_training_categories")
+    .from("academy_training_categories")
     .select("id, name, description, sort_order, active")
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
@@ -246,8 +264,8 @@ async function loadVideos() {
   state.videos = [];
   if (!requireSupabase(false)) return;
   const { data, error } = await state.supabase
-    .from("ehs_training_videos")
-    .select("id, category_id, video_code, title, description, file_path, active, sort_order, ehs_training_categories(name)")
+    .from("academy_training_videos")
+    .select("id, category_id, video_code, title, description, file_path, active, sort_order, academy_training_categories(name)")
     .eq("active", true)
     .order("sort_order", { ascending: true })
     .order("video_code", { ascending: true });
@@ -262,7 +280,7 @@ async function loadViews() {
   state.views = new Map();
   if (!state.employee || !requireSupabase(false)) return;
   const { data, error } = await state.supabase
-    .from("ehs_video_views")
+    .from("academy_video_views")
     .select("*")
     .eq("employee_id", state.employee.id);
   if (error) {
@@ -443,7 +461,7 @@ async function startVideo(videoId) {
   };
 
   const { data, error } = await state.supabase
-    .from("ehs_video_views")
+    .from("academy_video_views")
     .upsert(payload, { onConflict: "employee_id,video_id" })
     .select()
     .single();
@@ -523,7 +541,7 @@ async function syncPartialProgress(videoId, progress, force = false) {
   };
 
   const { data, error } = await state.supabase
-    .from("ehs_video_views")
+    .from("academy_video_views")
     .upsert(payload, { onConflict: "employee_id,video_id" })
     .select()
     .single();
@@ -560,8 +578,8 @@ async function completeCurrentVideo() {
   };
 
   const query = existing
-    ? state.supabase.from("ehs_video_views").update(payload).eq("id", existing.id)
-    : state.supabase.from("ehs_video_views").insert(payload);
+    ? state.supabase.from("academy_video_views").update(payload).eq("id", existing.id)
+    : state.supabase.from("academy_video_views").insert(payload);
 
   const { data, error } = await query.select().single();
   if (error) {
@@ -585,7 +603,7 @@ function getVideoCode(video) {
 }
 
 function getCategoryName(video) {
-  return video?.ehs_training_categories?.name || state.categories.find((item) => item.id === video?.category_id)?.name || "EHS";
+  return video?.academy_training_categories?.name || state.categories.find((item) => item.id === video?.category_id)?.name || "EHS";
 }
 
 function isExternalVideo(filePath) {
@@ -638,23 +656,26 @@ async function unlockAdmin(event) {
 }
 
 function setAdminTab(tab) {
-  const isRecords = tab === "records";
-  toggleClass(dom.adminRecordsTab, "active", isRecords);
-  toggleClass(dom.adminVideosTab, "active", !isRecords);
-  toggleHidden(dom.adminRecordsPanel, !isRecords);
-  toggleHidden(dom.adminVideosPanel, isRecords);
+  toggleClass(dom.adminRecordsTab, "active", tab === "records");
+  toggleClass(dom.adminVideosTab, "active", tab === "videos");
+  toggleClass(dom.adminReportsTab, "active", tab === "reports");
+  toggleHidden(dom.adminRecordsPanel, tab !== "records");
+  toggleHidden(dom.adminVideosPanel, tab !== "videos");
+  toggleHidden(dom.adminReportsPanel, tab !== "reports");
 }
 
 async function loadAdminData() {
-  await Promise.all([loadAdminRows(), loadAdminVideos()]);
+  await Promise.all([loadAdminRows(), loadAdminVideos(), loadProjectDirectory(), loadProjectAliases()]);
   populateCategorySelect();
+  populateReportProjectFilter();
+  renderUnclassifiedProjects();
 }
 
 async function loadAdminRows() {
   if (!requireSupabase()) return;
   const { data, error } = await state.supabase
-    .from("ehs_video_views")
-    .select("completed_at, progress_percent, completed, ehs_employees(full_name, cedula, project_site), ehs_training_videos(id, video_code, title)")
+    .from("academy_video_views")
+    .select("completed_at, progress_percent, completed, academy_employees(full_name, cedula, project_site), academy_training_videos(id, video_code, title)")
     .order("updated_at", { ascending: false });
 
   if (error) {
@@ -671,8 +692,8 @@ async function loadAdminRows() {
 async function loadAdminVideos() {
   if (!requireSupabase()) return;
   const { data, error } = await state.supabase
-    .from("ehs_training_videos")
-    .select("id, category_id, video_code, title, description, file_path, active, sort_order, ehs_training_categories(name)")
+    .from("academy_training_videos")
+    .select("id, category_id, video_code, title, description, file_path, active, sort_order, academy_training_categories(name)")
     .order("sort_order", { ascending: true })
     .order("video_code", { ascending: true });
 
@@ -717,8 +738,8 @@ function getFilteredAdminRows() {
   const videoId = dom.filterVideo.value;
 
   return state.adminRows.filter((row) => {
-    const employee = row.ehs_employees || {};
-    const video = row.ehs_training_videos || {};
+    const employee = row.academy_employees || {};
+    const video = row.academy_training_videos || {};
     const personText = normalize(`${employee.full_name || ""} ${employee.cedula || ""}`);
     const projectText = normalize(employee.project_site || "");
     return (!person || personText.includes(person))
@@ -732,8 +753,8 @@ function renderAdminRows() {
   if (!dom.adminRows) return;
   dom.adminRows.innerHTML = "";
   rows.forEach((row) => {
-    const employee = row.ehs_employees || {};
-    const video = row.ehs_training_videos || {};
+    const employee = row.academy_employees || {};
+    const video = row.academy_training_videos || {};
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>${escapeHtml(employee.full_name || "")}</td>
@@ -752,8 +773,8 @@ async function exportExcel() {
   const rows = getFilteredAdminRows();
   const headers = ["Colaborador", "Cedula", "Proyecto", "Video", "Fecha", "Porcentaje", "Completado"];
   const body = rows.map((row) => {
-    const employee = row.ehs_employees || {};
-    const video = row.ehs_training_videos || {};
+    const employee = row.academy_employees || {};
+    const video = row.academy_training_videos || {};
     return [
       employee.full_name || "",
       employee.cedula || "",
@@ -813,6 +834,452 @@ async function exportExcel() {
 
   const buffer = await workbook.xlsx.writeBuffer();
   downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `sbm-safety-academy-registros-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+// =====================================================================
+// Normalizacion de proyectos: unifica "Amentum", "Ammentum Intel",
+// "Intel", "COE", "Cedral", "Bambu", etc. bajo un nombre canonico,
+// usando la tabla academy_project_aliases (editable desde el panel) y
+// un respaldo por coincidencia parcial contra academy_project_directory.
+// El texto original SIEMPRE se guarda tal cual en academy_employees;
+// la agrupacion pasa solo al momento de generar reportes.
+// =====================================================================
+
+function normalizeKey(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+async function loadProjectDirectory() {
+  if (!requireSupabase(false)) return;
+  const { data, error } = await state.supabase
+    .from("academy_project_directory")
+    .select("id, canonical_project, client_group, sort_order, active")
+    .order("sort_order", { ascending: true });
+  if (error) {
+    showAlert(`No se pudo cargar el catalogo de proyectos: ${error.message}`);
+    return;
+  }
+  state.projectDirectory = data || [];
+}
+
+async function loadProjectAliases() {
+  if (!requireSupabase(false)) return;
+  const { data, error } = await state.supabase
+    .from("academy_project_aliases")
+    .select("id, alias_key, alias_raw, canonical_project");
+  if (error) {
+    showAlert(`No se pudo cargar los alias de proyectos: ${error.message}`);
+    return;
+  }
+  state.projectAliases = data || [];
+  state.aliasMap = new Map(state.projectAliases.map((row) => [row.alias_key, row.canonical_project]));
+}
+
+function canonicalizeProject(rawProjectSite) {
+  const key = normalizeKey(rawProjectSite);
+  if (!key) return { canonical: "Sin proyecto", matched: true };
+
+  if (state.aliasMap.has(key)) {
+    return { canonical: state.aliasMap.get(key), matched: true };
+  }
+
+  for (const entry of state.projectDirectory) {
+    const canonicalKey = normalizeKey(entry.canonical_project);
+    if (canonicalKey && (key === canonicalKey || key.includes(canonicalKey) || canonicalKey.includes(key))) {
+      return { canonical: entry.canonical_project, matched: true };
+    }
+  }
+
+  // No se encontro coincidencia: se reporta con el texto original
+  // (capitalizado) y se marca para que el administrador lo asigne a
+  // un proyecto canonico desde "Alias de proyectos".
+  const fallback = String(rawProjectSite || "").trim();
+  return { canonical: fallback || "Sin proyecto", matched: false, rawKey: key, raw: fallback };
+}
+
+function populateReportProjectFilter() {
+  if (!dom.reportProjectSelect) return;
+  const current = dom.reportProjectSelect.value;
+  const options = state.projectDirectory
+    .map((entry) => entry.canonical_project)
+    .sort((a, b) => a.localeCompare(b));
+  dom.reportProjectSelect.innerHTML = '<option value="">Todos los proyectos</option>';
+  options.forEach((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    dom.reportProjectSelect.appendChild(option);
+  });
+  dom.reportProjectSelect.value = current;
+}
+
+function renderUnclassifiedProjects() {
+  if (!dom.unclassifiedProjectsList) return;
+
+  const rawProjects = new Map();
+  state.adminRows.forEach((row) => {
+    const raw = row.academy_employees?.project_site;
+    if (!raw) return;
+    const key = normalizeKey(raw);
+    if (!rawProjects.has(key)) rawProjects.set(key, raw);
+  });
+
+  const unclassified = [...rawProjects.entries()]
+    .filter(([, raw]) => !canonicalizeProject(raw).matched)
+    .map(([key, raw]) => ({ key, raw }));
+
+  state.unclassifiedProjects = unclassified;
+  dom.unclassifiedProjectsList.innerHTML = "";
+
+  if (!unclassified.length) {
+    toggleHidden(dom.unclassifiedProjectsEmpty, false);
+    return;
+  }
+  toggleHidden(dom.unclassifiedProjectsEmpty, true);
+
+  const directoryOptions = state.projectDirectory
+    .map((entry) => entry.canonical_project)
+    .sort((a, b) => a.localeCompare(b));
+
+  unclassified.forEach(({ key, raw }) => {
+    const row = document.createElement("div");
+    row.className = "alias-row";
+    const selectId = `alias-select-${key.replace(/\s+/g, "-")}`;
+    row.innerHTML = `
+      <span class="code-chip">${escapeHtml(raw)}</span>
+      <select id="${escapeAttribute(selectId)}">
+        <option value="">Asignar a proyecto...</option>
+        ${directoryOptions.map((name) => `<option value="${escapeAttribute(name)}">${escapeHtml(name)}</option>`).join("")}
+        <option value="__new__">+ Crear proyecto nuevo con este nombre</option>
+      </select>
+      <button class="secondary-btn" type="button" data-save-alias="${escapeAttribute(key)}" data-raw="${escapeAttribute(raw)}">Guardar alias</button>
+    `;
+    row.querySelector("[data-save-alias]").addEventListener("click", () => saveProjectAlias(key, raw, row.querySelector("select").value));
+    dom.unclassifiedProjectsList.appendChild(row);
+  });
+}
+
+async function saveProjectAlias(aliasKey, rawText, canonicalChoice) {
+  if (!requireSupabase()) return;
+  if (!canonicalChoice) {
+    showAlert("Seleccione a que proyecto pertenece antes de guardar.");
+    return;
+  }
+
+  let canonicalProject = canonicalChoice;
+  if (canonicalChoice === "__new__") {
+    canonicalProject = rawText.trim();
+    const { error: dirError } = await state.supabase
+      .from("academy_project_directory")
+      .upsert({ canonical_project: canonicalProject }, { onConflict: "canonical_project" });
+    if (dirError) {
+      showAlert(`No se pudo crear el proyecto: ${dirError.message}`);
+      return;
+    }
+  }
+
+  const { error } = await state.supabase
+    .from("academy_project_aliases")
+    .upsert(
+      { alias_key: aliasKey, alias_raw: rawText, canonical_project: canonicalProject, updated_at: new Date().toISOString() },
+      { onConflict: "alias_key" }
+    );
+
+  if (error) {
+    showAlert(`No se pudo guardar el alias: ${error.message}`);
+    return;
+  }
+
+  await Promise.all([loadProjectDirectory(), loadProjectAliases()]);
+  populateReportProjectFilter();
+  renderUnclassifiedProjects();
+}
+
+// =====================================================================
+// Reportes profesionales: por proyecto (una pagina/hoja por proyecto),
+// por colaborador o por mes. Se generan a partir de academy_video_views
+// ya cargados en el panel (state.adminRows), aplicando canonicalizeProject.
+// =====================================================================
+
+function getReportType() {
+  return dom.reportType?.value || "proyecto";
+}
+
+function buildEmployeeAggregates(rows) {
+  const totalActiveVideos = state.adminVideos.filter((v) => v.active).length || state.videos.length;
+  const byEmployee = new Map();
+
+  rows.forEach((row) => {
+    const employee = row.academy_employees || {};
+    const cedula = employee.cedula || "sin-cedula";
+    if (!byEmployee.has(cedula)) {
+      const { canonical } = canonicalizeProject(employee.project_site);
+      byEmployee.set(cedula, {
+        fullName: employee.full_name || "",
+        cedula,
+        projectRaw: employee.project_site || "",
+        projectCanonical: canonical,
+        completed: 0,
+        totalViews: 0,
+        progressSum: 0,
+        lastActivity: null,
+        details: []
+      });
+    }
+    const entry = byEmployee.get(cedula);
+    entry.totalViews += 1;
+    entry.progressSum += Number(row.progress_percent || 0);
+    if (row.completed) entry.completed += 1;
+    const activityDate = row.completed_at || row.updated_at;
+    if (activityDate && (!entry.lastActivity || new Date(activityDate) > new Date(entry.lastActivity))) {
+      entry.lastActivity = activityDate;
+    }
+    const video = row.academy_training_videos || {};
+    entry.details.push({
+      code: getVideoCode(video),
+      title: video.title || "",
+      progress: Math.round(Number(row.progress_percent || 0)),
+      completed: Boolean(row.completed),
+      date: activityDate
+    });
+  });
+
+  byEmployee.forEach((entry) => {
+    entry.totalActiveVideos = totalActiveVideos;
+    entry.avgProgress = entry.totalViews ? Math.round(entry.progressSum / entry.totalViews) : 0;
+    entry.completionRate = totalActiveVideos ? Math.round((entry.completed / totalActiveVideos) * 100) : 0;
+  });
+
+  return [...byEmployee.values()];
+}
+
+function groupByProject(employees) {
+  const groups = new Map();
+  employees.forEach((emp) => {
+    if (!groups.has(emp.projectCanonical)) groups.set(emp.projectCanonical, []);
+    groups.get(emp.projectCanonical).push(emp);
+  });
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+function styleHeaderRow(row) {
+  row.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F2937" } };
+    cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+  });
+}
+
+function styleBandedRows(sheet, startRow) {
+  sheet.eachRow((row, rowNumber) => {
+    if (rowNumber < startRow) return;
+    row.eachCell((cell) => {
+      cell.alignment = { vertical: "top", wrapText: true };
+      cell.border = { bottom: { style: "hair", color: { argb: "FFE5E7EB" } } };
+      if ((rowNumber - startRow) % 2 === 1) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+    });
+  });
+}
+
+function writeProjectSheet(workbook, projectName, employees, subtitle) {
+  const safeName = projectName.replace(/[\\/*?:\[\]]/g, "").slice(0, 31) || "Proyecto";
+  const sheet = workbook.addWorksheet(safeName, { views: [{ state: "frozen", ySplit: 6 }] });
+
+  sheet.mergeCells("A1:G1");
+  sheet.getCell("A1").value = `SBM Safety Academy - ${projectName}`;
+  sheet.getCell("A1").font = { bold: true, size: 15, color: { argb: "FFFFFFFF" } };
+  sheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF111827" } };
+  sheet.getCell("A1").alignment = { vertical: "middle" };
+  sheet.getRow(1).height = 26;
+
+  if (subtitle) {
+    sheet.mergeCells("A2:G2");
+    sheet.getCell("A2").value = subtitle;
+    sheet.getCell("A2").font = { italic: true, color: { argb: "FF6B7280" } };
+  }
+
+  const total = employees.length;
+  const avgCompletion = total ? Math.round(employees.reduce((sum, e) => sum + e.completionRate, 0) / total) : 0;
+  const fullyCompleted = employees.filter((e) => e.completionRate >= 100).length;
+
+  sheet.getCell("A4").value = "Colaboradores";
+  sheet.getCell("B4").value = total;
+  sheet.getCell("C4").value = "Avance promedio";
+  sheet.getCell("D4").value = `${avgCompletion}%`;
+  sheet.getCell("E4").value = "100% completos";
+  sheet.getCell("F4").value = fullyCompleted;
+  ["A4", "C4", "E4"].forEach((ref) => { sheet.getCell(ref).font = { bold: true }; });
+
+  const headerRowIndex = 6;
+  const headers = ["Colaborador", "Cedula", "Proyecto (como se registro)", "% Avance", "Completadas", "Total capacitaciones", "Ultima actividad"];
+  sheet.getRow(headerRowIndex).values = headers;
+  styleHeaderRow(sheet.getRow(headerRowIndex));
+  sheet.autoFilter = { from: { row: headerRowIndex, column: 1 }, to: { row: headerRowIndex, column: headers.length } };
+
+  employees
+    .sort((a, b) => a.fullName.localeCompare(b.fullName))
+    .forEach((emp) => {
+      sheet.addRow([
+        emp.fullName,
+        emp.cedula,
+        emp.projectRaw,
+        `${emp.completionRate}%`,
+        emp.completed,
+        emp.totalActiveVideos,
+        formatDate(emp.lastActivity)
+      ]);
+    });
+
+  sheet.columns = headers.map((header, index) => {
+    const values = employees.map((emp) => String([emp.fullName, emp.cedula, emp.projectRaw, `${emp.completionRate}%`, emp.completed, emp.totalActiveVideos, formatDate(emp.lastActivity)][index] || ""));
+    const longest = Math.max(header.length, ...values.map((v) => v.length));
+    return { width: Math.min(Math.max(longest + 3, 14), 40) };
+  });
+
+  styleBandedRows(sheet, headerRowIndex + 1);
+  return sheet;
+}
+
+function writeSummarySheet(workbook, groups, reportLabel) {
+  const summary = workbook.addWorksheet("Resumen", { views: [{ state: "frozen", ySplit: 2 }] });
+  summary.mergeCells("A1:E1");
+  summary.getCell("A1").value = `SBM Safety Academy - ${reportLabel}`;
+  summary.getCell("A1").font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
+  summary.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF111827" } };
+  summary.getRow(1).height = 28;
+
+  summary.addRow([]);
+  summary.addRow(["Fecha de generacion", new Date()]);
+  summary.getCell("B3").numFmt = "yyyy-mm-dd hh:mm";
+  summary.addRow([]);
+
+  const headers = ["Proyecto", "Colaboradores", "Avance promedio", "100% completos"];
+  const headerRow = summary.addRow(headers);
+  styleHeaderRow(headerRow);
+
+  groups.forEach(([projectName, employees]) => {
+    const total = employees.length;
+    const avg = total ? Math.round(employees.reduce((sum, e) => sum + e.completionRate, 0) / total) : 0;
+    const full = employees.filter((e) => e.completionRate >= 100).length;
+    summary.addRow([projectName, total, `${avg}%`, full]);
+  });
+
+  summary.getColumn(1).width = 28;
+  summary.getColumn(2).width = 18;
+  summary.getColumn(3).width = 18;
+  summary.getColumn(4).width = 16;
+  styleBandedRows(summary, 5);
+  return summary;
+}
+
+async function generateReport() {
+  if (!window.ExcelJS) {
+    showAlert("No se pudo cargar el generador de Excel. Revise la conexion a internet.");
+    return;
+  }
+  if (!state.adminRows.length) {
+    showAlert("No hay registros cargados todavia.");
+    return;
+  }
+
+  const reportType = getReportType();
+  let rows = state.adminRows;
+  let reportLabel = "Reporte por proyecto";
+  let filenameSuffix = "por-proyecto";
+
+  if (reportType === "mes") {
+    const monthValue = dom.reportMonth?.value; // yyyy-mm
+    if (!monthValue) {
+      showAlert("Seleccione un mes para generar el reporte.");
+      return;
+    }
+    rows = rows.filter((row) => {
+      const date = row.completed_at || row.updated_at;
+      return date && date.slice(0, 7) === monthValue;
+    });
+    reportLabel = `Actividad de ${monthValue}`;
+    filenameSuffix = `mes-${monthValue}`;
+  }
+
+  if (reportType === "colaborador") {
+    const query = normalize(dom.reportPersonQuery?.value);
+    if (!query) {
+      showAlert("Escriba un nombre o cedula para buscar al colaborador.");
+      return;
+    }
+    rows = rows.filter((row) => {
+      const employee = row.academy_employees || {};
+      return normalize(`${employee.full_name || ""} ${employee.cedula || ""}`).includes(query);
+    });
+    reportLabel = `Colaborador: ${dom.reportPersonQuery.value}`;
+    filenameSuffix = `colaborador-${normalizeKey(dom.reportPersonQuery.value).replace(/\s+/g, "-")}`;
+    if (!rows.length) {
+      showAlert("No se encontraron registros para ese nombre o cedula.");
+      return;
+    }
+  }
+
+  const projectFilter = dom.reportProjectSelect?.value;
+  const employees = buildEmployeeAggregates(rows);
+  let groups = groupByProject(employees);
+  if (projectFilter) {
+    groups = groups.filter(([name]) => name === projectFilter);
+    if (!groups.length) {
+      showAlert("No hay datos para ese proyecto con los filtros seleccionados.");
+      return;
+    }
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "SBM Safety Academy";
+  workbook.created = new Date();
+
+  writeSummarySheet(workbook, groups, reportLabel);
+
+  if (reportType === "colaborador") {
+    employees.forEach((emp) => {
+      const sheet = writeProjectSheet(workbook, emp.fullName || emp.cedula, [emp], `Cedula ${emp.cedula} - Proyecto: ${emp.projectCanonical}`);
+      addDetailTable(sheet, emp);
+    });
+  } else {
+    groups.forEach(([projectName, projectEmployees]) => {
+      writeProjectSheet(workbook, projectName, projectEmployees, reportType === "mes" ? `Actividad de ${dom.reportMonth.value}` : null);
+    });
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  downloadBlob(
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `sbm-safety-academy-reporte-${filenameSuffix}-${new Date().toISOString().slice(0, 10)}.xlsx`
+  );
+}
+
+function addDetailTable(sheet, employee) {
+  const startRow = sheet.lastRow.number + 2;
+  sheet.getCell(`A${startRow}`).value = "Detalle de capacitaciones";
+  sheet.getCell(`A${startRow}`).font = { bold: true };
+  const headerRow = sheet.getRow(startRow + 1);
+  headerRow.values = ["Codigo", "Capacitacion", "% Avance", "Completado", "Fecha"];
+  styleHeaderRow(headerRow);
+  employee.details
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .forEach((detail) => {
+      sheet.addRow([detail.code, detail.title, `${detail.progress}%`, detail.completed ? "Si" : "No", formatDate(detail.date)]);
+    });
+  styleBandedRows(sheet, startRow + 2);
+}
+
+function onReportTypeChange() {
+  const type = getReportType();
+  toggleHidden(dom.reportPersonField, type !== "colaborador");
+  toggleHidden(dom.reportMonthField, type !== "mes");
 }
 
 function downloadBlob(blob, filename) {
@@ -928,12 +1395,12 @@ async function saveAdminVideo(event) {
   }
 
   const request = id
-    ? state.supabase.from("ehs_training_videos").update(payload).eq("id", id)
-    : state.supabase.from("ehs_training_videos").insert(payload);
+    ? state.supabase.from("academy_training_videos").update(payload).eq("id", id)
+    : state.supabase.from("academy_training_videos").insert(payload);
 
   const { error } = await request;
   if (error) {
-    showAlert(`No se pudo guardar la capacitacion. Revise permisos RLS para insert/update en ehs_training_videos. Detalle: ${error.message}`);
+    showAlert(`No se pudo guardar la capacitacion. Revise permisos RLS para insert/update en academy_training_videos. Detalle: ${error.message}`);
     return;
   }
 
@@ -949,12 +1416,12 @@ async function toggleAdminVideo(videoId) {
   if (!video) return;
 
   const { error } = await state.supabase
-    .from("ehs_training_videos")
+    .from("academy_training_videos")
     .update({ active: !video.active, updated_at: new Date().toISOString() })
     .eq("id", videoId);
 
   if (error) {
-    showAlert(`No se pudo cambiar el estado del video. Revise permisos RLS para update en ehs_training_videos. Detalle: ${error.message}`);
+    showAlert(`No se pudo cambiar el estado del video. Revise permisos RLS para update en academy_training_videos. Detalle: ${error.message}`);
     return;
   }
 

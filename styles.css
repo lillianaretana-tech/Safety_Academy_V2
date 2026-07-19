@@ -680,3 +680,24 @@ tbody tr:last-child td {
     max-height: 390px;
   }
 }
+
+.alias-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--gray-200);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--gray-50);
+}
+
+.alias-row select {
+  width: 100%;
+}
+
+@media (max-width: 640px) {
+  .alias-row {
+    grid-template-columns: 1fr;
+  }
+}
