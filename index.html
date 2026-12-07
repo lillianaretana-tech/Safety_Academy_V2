@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <script src="app.js?v=20260719-reportes-por-proyecto" defer></script>
+  <script src="app.js?v=20261207-reportes-periodos" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -232,7 +232,7 @@
         </section>
 
         <section id="adminReportsPanel" class="admin-section hidden">
-          <p class="muted">Genere un reporte profesional en Excel: una pagina por proyecto (agrupando variantes de nombre como "Amentum" / "Ammentum Intel" o "COE" / "Cedral" / "Bambu"), por colaborador especifico, o filtrado por mes.</p>
+          <p class="muted">Seleccione el mes y año y uno o todos los proyectos. El Excel incluye resumen, hojas por proyecto y detalle de capacitaciones. Los reportes mensuales incluyen capacitaciones completadas en el periodo.</p>
 
           <div class="filters">
             <label>
@@ -240,7 +240,7 @@
               <select id="reportType">
                 <option value="proyecto">Por proyecto (todos)</option>
                 <option value="colaborador">Por colaborador</option>
-                <option value="mes">Por mes</option>
+                <option value="mes" selected>Por mes</option>
               </select>
             </label>
             <label>
@@ -253,8 +253,8 @@
               Nombre o cedula del colaborador
               <input id="reportPersonQuery" type="search" placeholder="Ej. Juan Perez o 1-2345-6789">
             </label>
-            <label id="reportMonthField" class="hidden">
-              Mes
+            <label id="reportMonthField">
+              Mes y año (opcional)
               <input id="reportMonth" type="month">
             </label>
             <button id="generateReportBtn" class="primary-btn" type="button">Generar reporte Excel</button>

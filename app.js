@@ -673,17 +673,16 @@ async function loadAdminData() {
 
 async function loadAdminRows() {
   if (!requireSupabase()) return;
-  const { data, error } = await state.supabase
-    .from("academy_video_views")
-    .select("completed_at, progress_percent, completed, academy_employees(full_name, cedula, project_site), academy_training_videos(id, video_code, title)")
-    .order("updated_at", { ascending: false });
-
-  if (error) {
-    showAlert(`No se pudieron cargar los registros del administrador: ${error.message}`);
-    return;
+  const all = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await state.supabase.from("academy_video_views")
+      .select("id, completed_at, updated_at, progress_percent, completed, academy_employees(full_name, cedula, project_site), academy_training_videos(id, video_code, title)")
+      .order("id", { ascending: true }).range(offset, offset + 499);
+    if (error) { state.adminRows = []; showAlert(`No se pudieron cargar los registros: ${error.message}`); return; }
+    all.push(...(data || []));
+    if (!data || data.length < 500) break;
   }
-
-  state.adminRows = data || [];
+  state.adminRows = all;
   populateVideoFilter();
   renderAdminSummary();
   renderAdminRows();
@@ -907,9 +906,7 @@ function canonicalizeProject(rawProjectSite) {
 function populateReportProjectFilter() {
   if (!dom.reportProjectSelect) return;
   const current = dom.reportProjectSelect.value;
-  const options = state.projectDirectory
-    .map((entry) => entry.canonical_project)
-    .sort((a, b) => a.localeCompare(b));
+  const options = [...new Set([...state.projectDirectory.map(entry => entry.canonical_project), ...state.adminRows.map(row => canonicalizeProject(row.academy_employees?.project_site).canonical)])].sort((a,b) => a.localeCompare(b));
   dom.reportProjectSelect.innerHTML = '<option value="">Todos los proyectos</option>';
   options.forEach((name) => {
     const option = document.createElement("option");
@@ -1089,7 +1086,8 @@ function styleBandedRows(sheet, startRow) {
 }
 
 function writeProjectSheet(workbook, projectName, employees, subtitle) {
-  const safeName = projectName.replace(/[\\/*?:\[\]]/g, "").slice(0, 31) || "Proyecto";
+  let safeName = projectName.replace(/[\\/*?:\[\]]/g, "").slice(0, 31) || "Proyecto";
+  const baseName = safeName; let n = 2; while (workbook.getWorksheet(safeName) || safeName === "Detalle de capacitación") safeName = baseName.slice(0, 26) + " " + n++;
   const sheet = workbook.addWorksheet(safeName, { views: [{ state: "frozen", ySplit: 6 }] });
 
   sheet.mergeCells("A1:G1");
@@ -1194,15 +1192,15 @@ async function generateReport() {
   let reportLabel = "Reporte por proyecto";
   let filenameSuffix = "por-proyecto";
 
-  if (reportType === "mes") {
+  if (reportType === "mes" || dom.reportMonth?.value) {
     const monthValue = dom.reportMonth?.value; // yyyy-mm
     if (!monthValue) {
       showAlert("Seleccione un mes para generar el reporte.");
       return;
     }
     rows = rows.filter((row) => {
-      const date = row.completed_at || row.updated_at;
-      return date && date.slice(0, 7) === monthValue;
+      const date = row.completed_at;
+      return row.completed && date && new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Costa_Rica", year:"numeric", month:"2-digit"}).format(new Date(date)) === monthValue;
     });
     reportLabel = `Actividad de ${monthValue}`;
     filenameSuffix = `mes-${monthValue}`;
@@ -1218,7 +1216,7 @@ async function generateReport() {
       const employee = row.academy_employees || {};
       return normalize(`${employee.full_name || ""} ${employee.cedula || ""}`).includes(query);
     });
-    reportLabel = `Colaborador: ${dom.reportPersonQuery.value}`;
+    reportLabel = `Colaborador: ${dom.reportPersonQuery.value}${dom.reportMonth.value ? " | " + dom.reportMonth.value : ""}`;
     filenameSuffix = `colaborador-${normalizeKey(dom.reportPersonQuery.value).replace(/\s+/g, "-")}`;
     if (!rows.length) {
       showAlert("No se encontraron registros para ese nombre o cedula.");
@@ -1237,6 +1235,8 @@ async function generateReport() {
     }
   }
 
+  if (!groups.length) { showAlert("No hay registros para el periodo seleccionado."); return; }
+  if (projectFilter) filenameSuffix += `-${normalizeKey(projectFilter).replace(/[^a-z0-9]+/g,"-")}`;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "SBM Safety Academy";
   workbook.created = new Date();
@@ -1244,16 +1244,26 @@ async function generateReport() {
   writeSummarySheet(workbook, groups, reportLabel);
 
   if (reportType === "colaborador") {
-    employees.forEach((emp) => {
+    groups.flatMap(([, members]) => members).forEach((emp) => {
       const sheet = writeProjectSheet(workbook, emp.fullName || emp.cedula, [emp], `Cedula ${emp.cedula} - Proyecto: ${emp.projectCanonical}`);
       addDetailTable(sheet, emp);
     });
   } else {
     groups.forEach(([projectName, projectEmployees]) => {
-      writeProjectSheet(workbook, projectName, projectEmployees, reportType === "mes" ? `Actividad de ${dom.reportMonth.value}` : null);
+      writeProjectSheet(workbook, projectName, projectEmployees, dom.reportMonth.value ? `Completadas en ${dom.reportMonth.value}; catálogo activo actual` : null);
     });
   }
 
+  const detail = workbook.addWorksheet("Detalle de capacitación", {views:[{state:"frozen",ySplit:3}]});
+  detail.mergeCells("A1:H1"); detail.getCell("A1").value = `SBM Safety Academy | ${dom.reportMonth.value || "Histórico"}`; styleHeaderRow(detail.getRow(1)); detail.getRow(1).height = 30;
+  detail.getRow(3).values = ["Proyecto", "Colaborador", "Cédula", "Código", "Capacitación", "Avance", "Estado", "Fecha"];
+  styleHeaderRow(detail.getRow(3));
+  for (const [project, members] of groups) for (const emp of members) for (const d of emp.details) {
+    detail.addRow([project, emp.fullName, emp.cedula, d.code, d.title, d.progress/100, d.completed ? "Completada" : "Pendiente", formatDate(d.date)]);
+  }
+  detail.columns = [28,32,20,18,55,14,18,24].map(width=>({width})); detail.getColumn(6).numFmt="0%";
+  detail.autoFilter = {from:"A3",to:"H3"}; styleBandedRows(detail,4);
+  for (const sheet of workbook.worksheets) { sheet.pageSetup.orientation="landscape"; sheet.pageSetup.fitToPage=true; sheet.pageSetup.fitToWidth=1; sheet.pageSetup.fitToHeight=0; }
   const buffer = await workbook.xlsx.writeBuffer();
   downloadBlob(
     new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
@@ -1279,7 +1289,7 @@ function addDetailTable(sheet, employee) {
 function onReportTypeChange() {
   const type = getReportType();
   toggleHidden(dom.reportPersonField, type !== "colaborador");
-  toggleHidden(dom.reportMonthField, type !== "mes");
+  toggleHidden(dom.reportMonthField, false);
 }
 
 function downloadBlob(blob, filename) {
